@@ -1,14 +1,36 @@
 # Nativ Python SDK
 
-The official Python client for the [Nativ](https://usenativ.com) AI localization platform.
+Localize text, app strings, images, video and subtitles in your brand's voice, from Python or the command line. This is the official client for [Nativ](https://www.usenativ.com), an AI localization platform.
 
-Wraps the full Nativ REST API with **sync and async** clients, typed responses, and zero config — just add your API key.
+Every translation uses your workspace's translation memory, glossary, style guides and brand voice.
 
 ## Installation
 
 ```bash
 pip install nativ
 ```
+
+Create an API key in the [Nativ dashboard](https://dashboard.usenativ.com/settings?tab=api-keys), under Settings, API Keys. Put it in `NATIV_API_KEY`.
+
+## Localize an app
+
+```bash
+nativ localize locales/en.json --to fr,de,ja
+# locales/fr.json: 42 translated, 0 kept
+# locales/de.json: 42 translated, 0 kept
+# locales/ja.json: 42 translated, 0 kept
+```
+
+This reads JSON locale files (nested or flat keys), Flutter ARB files and Chrome extension messages. It works without installing too: `uvx nativ localize ...`.
+
+- **Only missing strings are translated.** Run it again after adding strings and you pay for the new ones alone. Existing translations, key order and extra keys stay as they are.
+- **Placeholders are checked.** A translation that loses `{name}`, `{{count}}`, `%s`, a tag or an ICU plural is left out and reported, because it could break the app. Run the command again to retry it.
+- **Related strings go together**, up to 32 in one paid request, so terms stay consistent.
+- **`--dry-run`** shows what would be translated. It needs no API key and costs nothing.
+
+Add `--context "Banking app for teenagers"` to say what the app is, `--out "i18n/{lang}/{name}"` to choose where files go, and `--json` for a report that scripts and AI agents can read. For YAML and PO files, use the [GitHub Action](https://github.com/Nativ-Technologies/nativ-github-action).
+
+If your library uses key suffixes for plurals (`item_one`, `item_other`), they are translated as they are. Add `_few` and `_many` yourself for languages that need them.
 
 ## Quick start
 
@@ -22,14 +44,18 @@ result = client.translate("Launch your product globally", target_language="Frenc
 print(result.translated_text)  # "Lancez votre produit à l'international"
 print(result.tm_match)         # TM match details (score, source, etc.)
 
-# Batch translate
+# Translate related strings together
 results = client.translate_batch(
     ["Sign up", "Log in", "Settings"],
     target_language="German",
+    context="Buttons in a mobile app",
+    shared_context=True,
 )
 for r in results:
     print(r.translated_text)
 ```
+
+`shared_context=True` sends up to 32 texts in one request. Terms stay consistent, it is faster, and it costs one translation per request. Without it, each text is a separate paid translation. `glossary` and `max_characters` (for example 30 for ad headlines) apply to every text in the list.
 
 ## CLI
 
@@ -235,6 +261,8 @@ client.create_style_guide(
 
 ## Error handling
 
+Every error says what happened, and `error.hint` says what to do next. Python 3.11 and newer print both.
+
 ```python
 from nativ import Nativ, InsufficientCreditsError, AuthenticationError
 
@@ -242,19 +270,17 @@ client = Nativ()
 
 try:
     result = client.translate("Hello", target_language="French")
-except AuthenticationError:
-    print("Bad API key")
-except InsufficientCreditsError:
-    print("Top up at dashboard.usenativ.com")
+except (AuthenticationError, InsufficientCreditsError) as error:
+    print(error, error.hint)
 ```
 
-All exceptions inherit from `NativError` and carry `status_code` and `body` attributes.
+All exceptions inherit from `NativError` and carry `hint`, `status_code` and `body`.
 
 | Exception                  | HTTP | When                          |
 |----------------------------|------|-------------------------------|
 | `AuthenticationError`      | 401  | Invalid or missing API key    |
 | `InsufficientCreditsError` | 402  | Not enough credits            |
-| `ValidationError`          | 400  | Bad request parameters        |
+| `ValidationError`          | 400, 422 | Bad request parameters    |
 | `NotFoundError`            | 404  | Resource not found            |
 | `RateLimitError`           | 429  | Too many requests             |
 | `ServerError`              | 5xx  | Nativ API server error        |
@@ -269,14 +295,13 @@ client = Nativ(
 )
 ```
 
-## Building on top of this SDK
+## For AI agents
 
-This SDK is the foundation for Nativ integrations:
-
-- **CLI** — `nativ translate "Hello" --to French` (included, see above)
-- **[nativ-mcp](https://pypi.org/project/nativ-mcp/)** — MCP server for Claude, Cursor, etc.
-- **[langchain-nativ](https://pypi.org/project/langchain-nativ/)** — LangChain tool for AI agents
-- **CrewAI** — works via langchain-nativ (see [CrewAI docs](https://github.com/Nativ-Technologies/nativ-python))
+- **[Nativ MCP server](https://www.usenativ.com/integrations/mcp/)**: use Nativ from Claude, ChatGPT, Cursor and other AI apps.
+- **[langchain-nativ](https://pypi.org/project/langchain-nativ/)**: tools for LangChain agents.
+- **[llamaindex-nativ](https://pypi.org/project/llamaindex-nativ/)**: tools for LlamaIndex agents.
+- **[CrewAI](https://github.com/Nativ-Technologies/nativ-docs/blob/main/crewai/SETUP.md)**: wrap this SDK as CrewAI tools.
+- **[Coding agents](https://www.usenativ.com/integrations/coding-agents/)**: set up Claude Code, Codex, Cursor, VS Code and Gemini CLI.
 
 ## License
 
