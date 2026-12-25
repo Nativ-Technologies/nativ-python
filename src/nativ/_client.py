@@ -159,13 +159,16 @@ def _build_shared_body(
     source_language: str = "English",
     source_language_code: str = "en",
     context: Optional[str] = None,
+    glossary: Optional[str] = None,
     formality: Optional[str] = None,
+    max_characters: Optional[int] = None,
 ) -> Dict[str, Any]:
     body = _build_translate_body(
         _json.dumps(list(texts), ensure_ascii=False), target_language,
         target_language_code=target_language_code,
         source_language=source_language, source_language_code=source_language_code,
-        context=context, formality=formality, include_rationale=False,
+        context=context, glossary=glossary, formality=formality,
+        max_characters=max_characters, include_rationale=False,
     )
     # The API reads a list of texts only for the workflows it knows. This one is
     # shared with the MCP server.
@@ -435,7 +438,9 @@ class Nativ(MediaSyncMixin):
         source_language: str = "English",
         source_language_code: str = "en",
         context: Optional[str] = None,
+        glossary: Optional[str] = None,
         formality: Optional[str] = None,
+        max_characters: Optional[int] = None,
         shared_context: bool = False,
     ) -> List[Translation]:
         """Translate multiple texts to a single target language.
@@ -444,6 +449,10 @@ class Nativ(MediaSyncMixin):
         back in the same order.
 
         Args:
+            glossary: Inline glossary for every text
+                (``"term,translation\\nbrand,marque"``).
+            max_characters: Character limit for each translation, for example 30
+                for ad headlines. Check the length before you publish.
             shared_context: Translate related texts together, up to 32 in one
                 request. Terms stay consistent, and it is faster and costs one
                 translation per request instead of one per text. Best for UI
@@ -453,7 +462,8 @@ class Nativ(MediaSyncMixin):
             target_language_code=target_language_code,
             source_language=source_language,
             source_language_code=source_language_code,
-            context=context, formality=formality,
+            context=context, glossary=glossary, formality=formality,
+            max_characters=max_characters,
         )
         if shared_context:
             results: List[Translation] = []
@@ -794,7 +804,9 @@ class AsyncNativ(MediaAsyncMixin):
         source_language: str = "English",
         source_language_code: str = "en",
         context: Optional[str] = None,
+        glossary: Optional[str] = None,
         formality: Optional[str] = None,
+        max_characters: Optional[int] = None,
         shared_context: bool = False,
     ) -> List[Translation]:
         """Translate multiple texts. See :meth:`Nativ.translate_batch`."""
@@ -802,7 +814,8 @@ class AsyncNativ(MediaAsyncMixin):
             target_language_code=target_language_code,
             source_language=source_language,
             source_language_code=source_language_code,
-            context=context, formality=formality,
+            context=context, glossary=glossary, formality=formality,
+            max_characters=max_characters,
         )
         if shared_context:
             results: List[Translation] = []

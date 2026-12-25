@@ -104,7 +104,9 @@ def cmd_batch(args: argparse.Namespace) -> int:
             source_language=args.source or "English",
             source_language_code=args.source_code or "en",
             context=args.context,
+            glossary=args.glossary,
             formality=args.formality,
+            max_characters=args.max_chars,
             shared_context=args.shared_context,
         )
     finally:
@@ -463,9 +465,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="texts to translate (or pipe via stdin, one per line)")
     _add_lang_flags(p)
     p.add_argument("--context", help="context hint")
+    p.add_argument("--glossary",
+                   help="inline glossary CSV (term,translation)")
     p.add_argument("--formality",
                    choices=["very_informal", "informal", "neutral",
                             "formal", "very_formal"])
+    p.add_argument("--max-chars", type=int, metavar="N",
+                   help="character limit for each translation")
     p.add_argument("--shared-context", action="store_true",
                    help="translate related texts together, up to 32 in one paid "
                         "request, so terms stay consistent")

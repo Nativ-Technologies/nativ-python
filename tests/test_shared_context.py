@@ -42,6 +42,26 @@ def test_related_texts_go_in_one_request(httpx_mock):
     assert sent[0]["language_code"] == "fr"
 
 
+@pytest.mark.parametrize("shared", [True, False])
+def test_a_limit_and_a_glossary_apply_to_every_text(httpx_mock, shared):
+    def reply(request):
+        if shared:
+            return answer(request)
+        return httpx.Response(200, json={"translated_text": "Jetzt sparen", "metadata": {}})
+
+    httpx_mock.add_callback(reply, is_reusable=True)
+    with Nativ(api_key=API_KEY, base_url=BASE_URL) as client:
+        client.translate_batch(
+            ["Save now", "Free delivery"], "German", max_characters=30,
+            glossary="term,translation\ndelivery,Versand", shared_context=shared,
+        )
+    sent = [json.loads(request.content) for request in httpx_mock.get_requests()]
+    assert len(sent) == (1 if shared else 2)
+    for body in sent:
+        assert body["max_characters"] == 30
+        assert body["glossary"] == "term,translation\ndelivery,Versand"
+
+
 def test_long_lists_are_split_and_keep_their_order(httpx_mock):
     httpx_mock.add_callback(answer, is_reusable=True)
     texts = [f"Text {n}" for n in range(70)]
