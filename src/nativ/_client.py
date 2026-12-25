@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json as _json
 import mimetypes
 import os
 from pathlib import Path
@@ -81,6 +82,22 @@ def _prepare_file(
         return (Path(name).name, data, ct)
 
 
+def _error_message(body: Dict[str, Any], status_code: int) -> str:
+    """The API's own explanation. Field errors name the field that was wrong."""
+    detail = body.get("detail")
+    if isinstance(detail, list):
+        parts = []
+        for item in detail:
+            if isinstance(item, dict) and item.get("msg"):
+                field = ".".join(
+                    str(part) for part in item.get("loc", [])
+                    if part not in ("body", "query", "path")
+                )
+                parts.append(f"{field}: {item['msg']}" if field else str(item["msg"]))
+        detail = "; ".join(parts) or detail
+    return f"{detail}" if detail else f"HTTP {status_code}"
+
+
 def _raise_for_status(resp: httpx.Response) -> None:
     if resp.is_success:
         return
@@ -88,8 +105,9 @@ def _raise_for_status(resp: httpx.Response) -> None:
         body = resp.json()
     except Exception:
         body = {"detail": resp.text}
-    detail = body.get("detail", resp.text)
-    msg = f"{detail}" if detail else f"HTTP {resp.status_code}"
+    if not isinstance(body, dict):
+        body = {"detail": body}
+    msg = _error_message(body, resp.status_code)
     exc_map = {
         401: AuthenticationError,
         402: InsufficientCreditsError,
@@ -101,6 +119,92 @@ def _raise_for_status(resp: httpx.Response) -> None:
     if 400 <= resp.status_code < 500:
         raise ValidationError(msg, status_code=resp.status_code, body=body)
     raise ServerError(msg, status_code=resp.status_code, body=body)
+
+
+# One shared request takes this many texts. The API allows more, but answers
+# this size comfortably within its time limit.
+_SHARED_REQUEST_TEXTS = 32
+_SHARED_REQUEST_CHARACTERS = 50_000
+_SHARED_TIMEOUT = 200.0  # The API gives up on its own after 180 seconds.
+
+
+def _shared_requests(texts: Sequence[str]) -> List[List[str]]:
+    """Group texts into requests the API accepts, keeping their order."""
+    groups: List[List[str]] = []
+    current: List[str] = []
+    for text in texts:
+        if len(_json.dumps([text], ensure_ascii=False)) > _SHARED_REQUEST_CHARACTERS:
+            raise ValidationError(
+                "One of the texts is longer than 50,000 characters. "
+                "Split it into shorter parts."
+            )
+        if current and (
+            len(current) >= _SHARED_REQUEST_TEXTS
+            or len(_json.dumps(current + [text], ensure_ascii=False))
+            > _SHARED_REQUEST_CHARACTERS
+        ):
+            groups.append(current)
+            current = []
+        current.append(text)
+    if current:
+        groups.append(current)
+    return groups
+
+
+def _build_shared_body(
+    texts: Sequence[str],
+    target_language: str,
+    *,
+    target_language_code: Optional[str] = None,
+    source_language: str = "English",
+    source_language_code: str = "en",
+    context: Optional[str] = None,
+    formality: Optional[str] = None,
+) -> Dict[str, Any]:
+    body = _build_translate_body(
+        _json.dumps(list(texts), ensure_ascii=False), target_language,
+        target_language_code=target_language_code,
+        source_language=source_language, source_language_code=source_language_code,
+        context=context, formality=formality, include_rationale=False,
+    )
+    # The API reads a list of texts only for the workflows it knows. This one is
+    # shared with the MCP server.
+    body["origin"] = "mcp_batch_translation"
+    return body
+
+
+def _parse_shared(texts: Sequence[str], data: Dict[str, Any]) -> List[Translation]:
+    try:
+        translated = _json.loads(data["translated_text"])
+    except (KeyError, TypeError, ValueError):
+        translated = None
+    if (
+        not isinstance(translated, list)
+        or len(translated) != len(texts)
+        or any(
+            not isinstance(result, str) or (source.strip() and not result.strip())
+            for source, result in zip(texts, translated)
+        )
+    ):
+        raise NativError(
+            "Nativ returned an incomplete batch, so none of it is used. "
+            "Try again with fewer texts."
+        )
+    details = data.get("segment_details") or []
+    cost = (data.get("metadata") or {}).get("cost", 0)
+    results = []
+    for index, text in enumerate(translated):
+        detail = details[index] if index < len(details) else None
+        results.append(_parse_translation({
+            "translated_text": text,
+            "tm_match": (detail or {}).get("tm_match"),
+            # One request has one cost. Keep it on the first text, so that
+            # adding up the results gives the total.
+            "metadata": {
+                "word_count": len(text.split()), "cost": 0 if index else cost,
+            },
+        }))
+    return results
 
 
 def _build_translate_body(
@@ -332,18 +436,37 @@ class Nativ(MediaSyncMixin):
         source_language_code: str = "en",
         context: Optional[str] = None,
         formality: Optional[str] = None,
+        shared_context: bool = False,
     ) -> List[Translation]:
         """Translate multiple texts to a single target language.
 
-        Each text is translated individually using your TM and style guides.
+        Uses your translation memory, brand voice and style guides. Results come
+        back in the same order.
+
+        Args:
+            shared_context: Translate related texts together, up to 32 in one
+                request. Terms stay consistent, and it is faster and costs one
+                translation per request instead of one per text. Best for UI
+                strings. If a request fails, none of its texts are returned.
         """
+        options: Dict[str, Any] = dict(
+            target_language_code=target_language_code,
+            source_language=source_language,
+            source_language_code=source_language_code,
+            context=context, formality=formality,
+        )
+        if shared_context:
+            results: List[Translation] = []
+            for group in _shared_requests(texts):
+                body = _build_shared_body(group, target_language, **options)
+                data = self._request(
+                    "POST", "/text/culturalize", json=body, timeout=_SHARED_TIMEOUT
+                )
+                results.extend(_parse_shared(group, data))
+            return results
         return [
             self.translate(
-                t, target_language,
-                target_language_code=target_language_code,
-                source_language=source_language,
-                source_language_code=source_language_code,
-                context=context, formality=formality,
+                t, target_language, **options,
                 include_tm_info=True, backtranslate=False, include_rationale=False,
             )
             for t in texts
@@ -672,15 +795,27 @@ class AsyncNativ(MediaAsyncMixin):
         source_language_code: str = "en",
         context: Optional[str] = None,
         formality: Optional[str] = None,
+        shared_context: bool = False,
     ) -> List[Translation]:
         """Translate multiple texts. See :meth:`Nativ.translate_batch`."""
+        options: Dict[str, Any] = dict(
+            target_language_code=target_language_code,
+            source_language=source_language,
+            source_language_code=source_language_code,
+            context=context, formality=formality,
+        )
+        if shared_context:
+            results: List[Translation] = []
+            for group in _shared_requests(texts):
+                body = _build_shared_body(group, target_language, **options)
+                data = await self._request(
+                    "POST", "/text/culturalize", json=body, timeout=_SHARED_TIMEOUT
+                )
+                results.extend(_parse_shared(group, data))
+            return results
         return [
             await self.translate(
-                t, target_language,
-                target_language_code=target_language_code,
-                source_language=source_language,
-                source_language_code=source_language_code,
-                context=context, formality=formality,
+                t, target_language, **options,
                 include_tm_info=True, backtranslate=False, include_rationale=False,
             )
             for t in texts

@@ -4,6 +4,7 @@ Usage::
 
     nativ translate "Hello world" --to French
     nativ batch "Sign up" "Log in" --to German
+    nativ localize locales/en.json --to fr,de,ja
     nativ languages
     nativ tm search "hello" --target-lang fr
     nativ tm stats
@@ -104,6 +105,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
             source_language_code=args.source_code or "en",
             context=args.context,
             formality=args.formality,
+            shared_context=args.shared_context,
         )
     finally:
         client.close()
@@ -114,6 +116,58 @@ def cmd_batch(args: argparse.Namespace) -> int:
         for orig, result in zip(texts, results):
             print(f"{orig}  ->  {result.translated_text}")
     return 0
+
+
+def cmd_localize(args: argparse.Namespace) -> int:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ._localize import language_code, language_name, localize_file
+
+    codes = [language_code(part) for part in args.to.split(",") if part.strip()]
+    for code in codes:
+        language_name(code)  # Stop before any paid work if a code is wrong.
+    jobs = [(path, code) for path in args.files for code in codes]
+    client = None if args.dry_run else _get_client()
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            waiting = [
+                pool.submit(
+                    localize_file, client, path, code,
+                    source_code=language_code(args.source or "en"), out=args.out,
+                    context=args.context, formality=args.formality,
+                    force=args.force, dry_run=args.dry_run,
+                )
+                for path, code in jobs
+            ]
+        errors = [job.exception() for job in waiting]
+        results = [job.result() for job, error in zip(waiting, errors) if not error]
+    finally:
+        if client is not None:
+            client.close()
+
+    left_out = sum(len(result.left_out) for result in results)
+    if args.json:
+        print(json.dumps([asdict(r) for r in results], indent=2, ensure_ascii=False))
+    else:
+        for result in results:
+            if args.dry_run:
+                print(f"{result.file}: {result.translated} to translate, {result.kept} kept, "
+                      f"{result.requests} paid request{'' if result.requests == 1 else 's'}")
+                continue
+            print(f"{result.file}: {result.translated} translated, {result.kept} kept")
+            for item in result.left_out:
+                print(f"  left out {item['key']}: {item['reason']}")
+    if left_out:
+        print(f"{left_out} left out, so the app shows the source language there. "
+              "Run the same command to try again.", file=sys.stderr)
+    for (path, code), error in zip(jobs, errors):
+        if error:
+            print(f"Error: {path} to {code}: {error}", file=sys.stderr)
+    failed = [error for error in errors if error]
+    for hint in dict.fromkeys(getattr(error, "hint", "") for error in failed):
+        if hint:
+            print(hint, file=sys.stderr)
+    return 1 if failed or left_out else 0
 
 
 def cmd_languages(args: argparse.Namespace) -> int:
@@ -412,8 +466,50 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--formality",
                    choices=["very_informal", "informal", "neutral",
                             "formal", "very_formal"])
+    p.add_argument("--shared-context", action="store_true",
+                   help="translate related texts together, up to 32 in one paid "
+                        "request, so terms stay consistent")
     _add_output_flag(p)
     p.set_defaults(func=cmd_batch)
+
+    # -- localize --------------------------------------------------------
+    p = sub.add_parser(
+        "localize", help="translate i18n files (JSON, ARB, Chrome extensions)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=(
+            "Translate an app's locale files into other languages.\n\n"
+            "Only strings missing from each target file are translated, so running it\n"
+            "again after adding strings pays for the new ones alone. Keys, order and\n"
+            "existing translations are kept. A translation that breaks a placeholder\n"
+            "such as {name} or %s is left out and reported."
+        ),
+        epilog=(
+            "examples:\n"
+            "  nativ localize locales/en.json --to fr,de,ja\n"
+            "  nativ localize locales/en/*.json --to pt-BR --dry-run\n"
+            "  nativ localize strings.json --to fr --out 'i18n/{lang}/{name}'\n"
+            "  nativ localize lib/l10n/app_en.arb --to es --context 'Banking app'"
+        ),
+    )
+    p.add_argument("files", nargs="+", metavar="FILE",
+                   help="locale file in the source language")
+    p.add_argument("--to", required=True, metavar="LANGS",
+                   help="languages to translate into, separated by commas (fr,de,pt-BR)")
+    p.add_argument("--from", dest="source", metavar="LANG",
+                   help="source language (default: en)")
+    p.add_argument("--out", metavar="PATTERN",
+                   help="where to save, with {lang} for the language and {name} for the "
+                        "file name (default: the source path with its language replaced)")
+    p.add_argument("--context", help="what the app is, or how it should sound")
+    p.add_argument("--formality",
+                   choices=["very_informal", "informal", "neutral",
+                            "formal", "very_formal"])
+    p.add_argument("--force", action="store_true",
+                   help="translate every string again, replacing existing translations")
+    p.add_argument("--dry-run", action="store_true",
+                   help="show what would be translated, without an API key or any cost")
+    _add_output_flag(p)
+    p.set_defaults(func=cmd_localize)
 
     # -- languages -------------------------------------------------------
     p = sub.add_parser("languages", aliases=["lang"],
@@ -540,6 +636,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 130
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
+        hint = getattr(exc, "hint", "")
+        if hint:
+            print(hint, file=sys.stderr)
         return 1
 
 
