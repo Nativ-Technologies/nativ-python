@@ -92,7 +92,7 @@ def language_name(code: str) -> str:
 
 _CODE = re.compile(
     r"(?P<double>\{\{[^{}]*\}\})"
-    r"|(?P<other>\$\{[^{}]*\}|\$t\([^)]*\)|\$[A-Za-z0-9_@]+\$|%\([A-Za-z_]\w*\)[sdif]"
+    r"|(?P<other>[$%]\{[^{}]*\}|\$t\([^)]*\)|\$[A-Za-z0-9_@]+\$|%\([A-Za-z_]\w*\)[sdif]"
     r"|%(?:\d+\$)?[-+0#]*\d*(?:\.\d+)?(?:hh|ll|[hlLqjzt])?[sdiufFeEgGxXoc@])"
     r"|(?P<tag></?[A-Za-z][\w.-]*)(?:\s[^<>]*)?/?>"
 )
@@ -137,7 +137,7 @@ def _arguments(text: str) -> Set[str]:
 
 
 def placeholders(text: str) -> "Counter[str]":
-    """Everything in a string that code reads: ``{name}``, ``%s``, ``<b>``."""
+    """Everything in a string that code reads: ``{name}``, ``%{name}``, ``%s``, ``<b>``."""
     found: "Counter[str]" = Counter()
     for match in _CODE.finditer(text):
         if match.group("double"):
@@ -387,7 +387,7 @@ def _context(context: Optional[str], keys: Sequence[Key]) -> str:
     parts = [context.strip()] if context and context.strip() else []
     parts.append(
         "These are interface strings from an app's locale file. Keep placeholders such "
-        "as {name}, {{count}} and %s, HTML tags and ICU plural syntax exactly as they "
-        "are. Their keys, in the same order: " + ", ".join(_dotted(key) for key in keys)
+        "as {name}, %{name}, {{count}} and %s, HTML tags and ICU plural syntax exactly "
+        "as they are. Their keys, in the same order: " + ", ".join(_dotted(key) for key in keys)
     )
     return "\n".join(parts)

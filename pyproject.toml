@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nativ"
-version = "0.4.0"
+version = "0.4.1"
 description = "AI localization and translation in your brand voice: Python SDK and command line for text, i18n files, images, dubbing and subtitles"
 readme = "README.md"
 license = "MIT"

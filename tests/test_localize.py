@@ -125,6 +125,9 @@ def test_flutter_and_chrome_files(app):
     ("{{ count }} left", "{{count}} restants", True),
     ('Read <a href="/en">terms</a>', 'Lire <a href="/fr">conditions</a>', True),
     ("Read <b>this</b>", "Lire ceci", False),
+    ("Hi %{name}", "Bonjour %{name}", True),
+    ("Hi %{name}", "Bonjour {name}", False),
+    ("{percent}% off", "{percent} % de réduction", True),
 ])
 def test_placeholder_rules(source, translation, same):
     assert (placeholders(source) == placeholders(translation)) is same
