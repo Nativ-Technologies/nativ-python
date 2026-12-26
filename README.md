@@ -297,11 +297,11 @@ client = Nativ(
 
 ## For AI agents
 
-- **[Nativ MCP server](https://www.usenativ.com/integrations/mcp/)**: use Nativ from Claude, ChatGPT, Cursor and other AI apps.
+- **[Nativ MCP server](https://www.usenativ.com/integrations/mcp/)**: use Nativ from Claude, ChatGPT, Grok Build and other AI apps.
 - **[langchain-nativ](https://pypi.org/project/langchain-nativ/)**: tools for LangChain agents.
 - **[llamaindex-nativ](https://pypi.org/project/llamaindex-nativ/)**: tools for LlamaIndex agents.
 - **[CrewAI](https://github.com/Nativ-Technologies/nativ-docs/blob/main/crewai/SETUP.md)**: wrap this SDK as CrewAI tools.
-- **[Coding agents](https://www.usenativ.com/integrations/coding-agents/)**: set up Claude Code, Codex, Cursor, VS Code and Gemini CLI.
+- **[Coding agents](https://www.usenativ.com/integrations/coding-agents/)**: set up Claude Code, Codex, Grok Build (formerly Cursor), VS Code, Antigravity and more.
 
 ## License
 
