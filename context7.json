@@ -1,0 +1,16 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Nativ Localization SDK for Python",
+  "description": "Python client and command line tool for Nativ: translate text, i18n files, images, video and subtitles in your brand voice",
+  "excludeFolders": [
+    "tests"
+  ],
+  "rules": [
+    "Nativ here is the AI localization platform by Nativ Technologies, https://www.usenativ.com.",
+    "Read the API key from NATIV_API_KEY. Never put it in code, in a browser or in a repository.",
+    "Install it with pip install nativ and import it with from nativ import Nativ, or AsyncNativ for asyncio.",
+    "For related strings, use translate_batch with shared_context=True. The wording stays consistent and it costs less.",
+    "For JSON or ARB locale files, run nativ localize. It only pays for missing strings and checks every placeholder.",
+    "Translating text and making images, voices or videos uses credits. Reading languages, translation memory and style guides is free."
+  ]
+}
