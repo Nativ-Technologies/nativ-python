@@ -67,6 +67,21 @@ class TestAsyncOCR:
             result = await c.extract_text(str(img))
         assert result.extracted_text == "async OCR result"
 
+    async def test_translate_the_words_in_an_image(self, httpx_mock):
+        httpx_mock.add_response(
+            url=f"{BASE}/text/extract-segments", method="POST", json={"segments": [{"text": "Buy"}]},
+        )
+        httpx_mock.add_response(
+            url=f"{BASE}/image/localize", method="POST",
+            json={"images": [{"image_base64": "abc123"}], "metadata": {"cost": 1000, "num_images": 1}},
+        )
+        async with AsyncNativ(api_key=API_KEY, base_url=BASE) as c:
+            words = await c.extract_text_segments(b"\x89PNG fake")
+            result = await c.localize_image(b"\x89PNG fake", {words[0]: "Acheter"}, "fr-FR")
+        assert result.images[0].image_base64 == "abc123"
+        sent = httpx_mock.get_requests()[1].read().decode("utf-8", "replace")
+        assert '[{"original": "Buy", "translated": "Acheter"}]' in sent
+
 
 @pytest.mark.anyio
 class TestAsyncTM:

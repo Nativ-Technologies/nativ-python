@@ -159,7 +159,27 @@ result = client.extract_text("screenshot.png")
 print(result.extracted_text)
 ```
 
-### Image culturalization
+### Translate the words in an image
+
+Read the words, translate them, and put them back in place. The rest of the design stays as it is.
+
+```python
+words = client.extract_text_segments("banner_en.png")
+lines = client.translate_batch(words, "French", context="Words on a summer sale banner", shared_context=True)
+
+result = client.localize_image(
+    "banner_en.png",
+    [(word, line.translated_text) for word, line in zip(words, lines)],
+    language_code="fr-FR",
+)
+result.images[0].save("banner_fr.png")
+```
+
+Check `lines` before you make the image. The result is a flat image, not editable layers.
+
+### Styled text from a reference image
+
+`culturalize_image` draws one short text in the style of a reference image.
 
 ```python
 result = client.culturalize_image(

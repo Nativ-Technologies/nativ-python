@@ -5,8 +5,10 @@ All types are plain dataclasses — zero extra dependencies beyond the stdlib.
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Union
 
 
 # ---------------------------------------------------------------------------
@@ -83,6 +85,12 @@ class GeneratedImage:
 
     image_base64: str
 
+    def save(self, path: Union[str, Path]) -> Path:
+        """Write the image to a file and return its path."""
+        path = Path(path)
+        path.write_bytes(base64.b64decode(self.image_base64))
+        return path
+
 
 @dataclass
 class ImageMetadata:
@@ -94,7 +102,7 @@ class ImageMetadata:
 
 @dataclass
 class ImageResult:
-    """Result of an image culturalization call."""
+    """The images from :meth:`Nativ.localize_image` or :meth:`Nativ.culturalize_image`."""
 
     images: List[GeneratedImage]
     metadata: ImageMetadata

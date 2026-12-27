@@ -1,5 +1,6 @@
 """Unit tests for the synchronous Nativ client."""
 
+import base64
 import os
 import pytest
 import httpx
@@ -219,6 +220,47 @@ class TestImage:
         assert len(result.images) == 1
         assert result.images[0].image_base64 == "abc123"
         assert result.metadata.cost == 500
+
+    def test_extract_text_segments(self, httpx_mock):
+        httpx_mock.add_response(
+            url=f"{BASE}/text/extract-segments",
+            method="POST",
+            json={"segments": [{"text": "20% off"}, {"text": " "}, {"text": "your first order"}]},
+        )
+        c = Nativ(api_key=API_KEY, base_url=BASE)
+        assert c.extract_text_segments(b"\x89PNG fake") == ["20% off", "your first order"]
+
+    @pytest.mark.parametrize("replacements", [
+        {"20% off": "20 % de réduction", "Buy": "Acheter"},
+        [("20% off", "20 % de réduction"), ("Buy", "Acheter")],
+        zip(["20% off", "Buy"], ["20 % de réduction", "Acheter"]),
+    ])
+    def test_localize_image(self, httpx_mock, tmp_path, replacements):
+        httpx_mock.add_response(
+            url=f"{BASE}/image/localize",
+            method="POST",
+            json={
+                "images": [{"image_base64": base64.b64encode(b"new picture").decode()}],
+                "metadata": {"cost": 1000, "num_images": 1},
+            },
+        )
+        c = Nativ(api_key=API_KEY, base_url=BASE)
+        result = c.localize_image(b"\x89PNG fake", replacements, "fr-FR", output_format="webp", num_images=2)
+        sent = httpx_mock.get_request().read().decode("utf-8", "replace")
+        assert (
+            '[{"original": "20% off", "translated": "20 % de réduction"}, '
+            '{"original": "Buy", "translated": "Acheter"}]'
+        ) in sent
+        for name, value in (("language_code", "fr-FR"), ("output_format", "webp"), ("num_images", "2"), ("tool", "api")):
+            assert f'name="{name}"\r\n\r\n{value}\r\n' in sent
+        assert result.metadata.cost == 1000
+        saved = result.images[0].save(tmp_path / "banner_fr.webp")
+        assert saved.read_bytes() == b"new picture"
+
+    def test_localize_image_needs_replacements(self):
+        c = Nativ(api_key=API_KEY, base_url=BASE)
+        with pytest.raises(ValueError, match="replacements is empty"):
+            c.localize_image(b"\x89PNG fake", {}, "fr-FR")
 
     def test_inspect_image(self, httpx_mock, tmp_path):
         httpx_mock.add_response(

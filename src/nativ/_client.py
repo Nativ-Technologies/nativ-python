@@ -6,7 +6,7 @@ import json as _json
 import mimetypes
 import os
 from pathlib import Path
-from typing import Any, BinaryIO, Dict, List, Optional, Sequence, Union
+from typing import Any, BinaryIO, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 import httpx
 
@@ -44,6 +44,9 @@ from ._version import __version__
 DEFAULT_BASE_URL = "https://api.usenativ.com"
 
 FileInput = Union[str, Path, bytes, BinaryIO]
+
+# Each original text in an image with its translation
+Replacements = Union[Mapping[str, str], Iterable[Tuple[str, str]]]
 
 
 def _resolve_api_key(api_key: Optional[str]) -> str:
@@ -246,6 +249,21 @@ def _build_translate_body(
     if max_characters is not None:
         body["max_characters"] = max_characters
     return body
+
+
+def _replacements_json(replacements: Replacements) -> str:
+    pairs = list(replacements.items() if isinstance(replacements, Mapping) else replacements)
+    if not pairs:
+        raise ValueError("replacements is empty: give at least one original and its translation")
+    return _json.dumps(
+        [{"original": original, "translated": translated} for original, translated in pairs],
+        ensure_ascii=False,
+    )
+
+
+def _parse_segments(data: Dict[str, Any]) -> List[str]:
+    texts = [segment.get("text", "") for segment in data.get("segments", [])]
+    return [text for text in texts if text.strip()]
 
 
 def _parse_image_result(data: Dict[str, Any]) -> ImageResult:
@@ -495,7 +513,50 @@ class Nativ(MediaSyncMixin):
         data = self._request("POST", "/text/extract", files={"file": (fn, fb, ct)})
         return OCRResult(extracted_text=data.get("extracted_text", ""))
 
+    def extract_text_segments(self, image: FileInput) -> List[str]:
+        """Read the separate pieces of text in an image, in reading order.
+
+        Translate them, then pass the originals and translations to
+        :meth:`localize_image`.
+
+        Args:
+            image: Path (str/Path), raw bytes, or file-like object.
+                Supports JPEG, PNG, and WebP.
+        """
+        fn, fb, ct = _prepare_file(image)
+        return _parse_segments(self._request("POST", "/text/extract-segments", files={"file": (fn, fb, ct)}))
+
     # -- Image -----------------------------------------------------------
+
+    def localize_image(
+        self,
+        image: FileInput,
+        replacements: Replacements,
+        language_code: str,
+        *,
+        output_format: str = "png",
+        num_images: int = 1,
+    ) -> ImageResult:
+        """Replace the words in an image and keep the rest of the design.
+
+        Args:
+            image: Path (str/Path), raw bytes, or file-like object.
+                Supports JPEG, PNG, and WebP.
+            replacements: Each original text with its translation, as a dict or
+                as ``(original, translated)`` pairs. Use pairs if a text appears
+                twice. Get the originals from :meth:`extract_text_segments`.
+            language_code: Language code of the translations (e.g. ``"fr-FR"``).
+            output_format: ``"png"`` | ``"jpeg"`` | ``"webp"``.
+            num_images: Variants to generate (1-5).
+        """
+        fn, fb, ct = _prepare_file(image)
+        data = self._request(
+            "POST", "/image/localize",
+            files={"file": (fn, fb, ct)},
+            data={"replacements": _replacements_json(replacements), "language_code": language_code,
+                  "output_format": output_format, "num_images": str(num_images), "tool": "api"},
+        )
+        return _parse_image_result(data)
 
     def culturalize_image(
         self,
@@ -508,6 +569,8 @@ class Nativ(MediaSyncMixin):
         num_images: int = 1,
     ) -> ImageResult:
         """Generate a styled text image from a reference.
+
+        To translate the words in an existing image, use :meth:`localize_image`.
 
         Args:
             image: Reference image file.
@@ -842,7 +905,26 @@ class AsyncNativ(MediaAsyncMixin):
         data = await self._request("POST", "/text/extract", files={"file": (fn, fb, ct)})
         return OCRResult(extracted_text=data.get("extracted_text", ""))
 
+    async def extract_text_segments(self, image: FileInput) -> List[str]:
+        """Read the pieces of text in an image. See :meth:`Nativ.extract_text_segments`."""
+        fn, fb, ct = _prepare_file(image)
+        return _parse_segments(await self._request("POST", "/text/extract-segments", files={"file": (fn, fb, ct)}))
+
     # -- Image -----------------------------------------------------------
+
+    async def localize_image(
+        self, image: FileInput, replacements: Replacements, language_code: str, *,
+        output_format: str = "png", num_images: int = 1,
+    ) -> ImageResult:
+        """Replace the words in an image. See :meth:`Nativ.localize_image`."""
+        fn, fb, ct = _prepare_file(image)
+        data = await self._request(
+            "POST", "/image/localize",
+            files={"file": (fn, fb, ct)},
+            data={"replacements": _replacements_json(replacements), "language_code": language_code,
+                  "output_format": output_format, "num_images": str(num_images), "tool": "api"},
+        )
+        return _parse_image_result(data)
 
     async def culturalize_image(
         self, image: FileInput, text: str, language_code: str, *,
