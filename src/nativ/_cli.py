@@ -473,7 +473,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-chars", type=int, metavar="N",
                    help="character limit for each translation")
     p.add_argument("--shared-context", action="store_true",
-                   help="translate related texts together, up to 32 in one paid "
+                   help="translate related texts together, up to 500 in one paid "
                         "request, so terms stay consistent")
     _add_output_flag(p)
     p.set_defaults(func=cmd_batch)

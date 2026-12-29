@@ -63,7 +63,8 @@ def test_keys_order_and_other_values_are_kept(app):
     texts, language, options = client.calls[0]
     assert language == "Portuguese (Brazil)" and options["target_language_code"] == "pt-BR"
     assert options["shared_context"] is True
-    assert options["context"].startswith("A shop") and "home.title, home.steps.0" in options["context"]
+    assert options["context"].startswith("A shop\nThese are interface strings")
+    assert options["context_list"] == ["home.title", "home.steps.0", "home.steps.1", "cart.items"]
 
 
 def test_running_again_only_pays_for_new_strings(app):
@@ -92,13 +93,16 @@ def test_broken_placeholders_are_left_out(app):
 
 
 def test_paid_work_is_saved_when_credits_run_out(app):
-    app.write("locales/en.json", {f"k{n}": f"Text {n}" for n in range(40)})
+    app.write("locales/en.json", {f"k{n}": f"Text {n}" for n in range(510)})
     with pytest.raises(InsufficientCreditsError):
         localize_file(FakeNativ(fail_after=1), "locales/en.json", "fr")
-    assert len(app.read("locales/fr.json")) == 32
+    assert len(app.read("locales/fr.json")) == 500
     client = FakeNativ()
     localize_file(client, "locales/en.json", "fr")
-    assert len(client.calls[0][0]) == 8 and len(app.read("locales/fr.json")) == 40
+    assert len(app.read("locales/fr.json")) == 510
+    texts, _, options = client.calls[0]
+    assert texts == [f"Text {n}" for n in range(500, 510)]
+    assert options["context_list"] == [f"k{n}" for n in range(500, 510)]
 
 
 def test_flutter_and_chrome_files(app):

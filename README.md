@@ -25,7 +25,7 @@ This reads JSON locale files (nested or flat keys), Flutter ARB files and Chrome
 
 - **Only missing strings are translated.** Run it again after adding strings and you pay for the new ones alone. Existing translations, key order and extra keys stay as they are.
 - **Placeholders are checked.** A translation that loses `{name}`, `{{count}}`, `%s`, a tag or an ICU plural is left out and reported, because it could break the app. Run the command again to retry it.
-- **Related strings go together**, up to 32 in one paid request, so terms stay consistent.
+- **Related strings go together**, up to 500 in one paid request, so terms stay consistent. The key of each string goes along, because "Open" can be a button or a state.
 - **`--dry-run`** shows what would be translated. It needs no API key and costs nothing.
 
 Add `--context "Banking app for teenagers"` to say what the app is, `--out "i18n/{lang}/{name}"` to choose where files go, and `--json` for a report that scripts and AI agents can read. For YAML and PO files, use the [GitHub Action](https://github.com/Nativ-Technologies/nativ-github-action).
@@ -55,7 +55,9 @@ for r in results:
     print(r.translated_text)
 ```
 
-`shared_context=True` sends up to 32 texts in one request. Terms stay consistent, it is faster, and it costs one translation per request. Without it, each text is a separate paid translation. `glossary` and `max_characters` (for example 30 for ad headlines) apply to every text in the list.
+`shared_context=True` sends up to 500 texts in one request. Terms stay consistent, it is faster, and it costs less: 10 credits a word, at least 100 and at most 1,000 for a request with up to 5,000 words. Without it, each text is a request of its own. `glossary` and `max_characters` (for example 30 for ad headlines) apply to every text in the list.
+
+Short texts can mean several things. `context_list` says what each one is, in the same order, for example `context_list=["signup.button", "login.button", "menu.settings"]`.
 
 ## CLI
 

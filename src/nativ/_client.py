@@ -124,9 +124,9 @@ def _raise_for_status(resp: httpx.Response) -> None:
     raise ServerError(msg, status_code=resp.status_code, body=body)
 
 
-# One shared request takes this many texts. The API allows more, but answers
-# this size comfortably within its time limit.
-_SHARED_REQUEST_TEXTS = 32
+# One request covers this many texts, and people pay for each request. The API
+# cuts a list into small AI calls itself and charges when every text is there.
+_SHARED_REQUEST_TEXTS = 500
 _SHARED_REQUEST_CHARACTERS = 50_000
 _SHARED_TIMEOUT = 200.0  # The API gives up on its own after 180 seconds.
 
@@ -154,6 +154,29 @@ def _shared_requests(texts: Sequence[str]) -> List[List[str]]:
     return groups
 
 
+def _shared_parts(
+    texts: Sequence[str], context_list: Optional[Sequence[Optional[str]]]
+) -> List[Tuple[List[str], Optional[List[Optional[str]]]]]:
+    """The requests for a list, each with the notes about its own texts."""
+    if context_list is not None and len(context_list) != len(texts):
+        raise ValidationError(
+            f"context_list has {len(context_list)} notes for {len(texts)} texts. "
+            "Send one for each text, or None where there is none."
+        )
+    parts: List[Tuple[List[str], Optional[List[Optional[str]]]]] = []
+    start = 0
+    for group in _shared_requests(texts):
+        end = start + len(group)
+        parts.append((group, list(context_list[start:end]) if context_list else None))
+        start = end
+    return parts
+
+
+def _no_context_list(context_list: Optional[Sequence[Optional[str]]]) -> None:
+    if context_list is not None:
+        raise ValidationError("context_list needs shared_context=True.")
+
+
 def _build_shared_body(
     texts: Sequence[str],
     target_language: str,
@@ -165,6 +188,7 @@ def _build_shared_body(
     glossary: Optional[str] = None,
     formality: Optional[str] = None,
     max_characters: Optional[int] = None,
+    context_list: Optional[Sequence[Optional[str]]] = None,
 ) -> Dict[str, Any]:
     body = _build_translate_body(
         _json.dumps(list(texts), ensure_ascii=False), target_language,
@@ -176,6 +200,8 @@ def _build_shared_body(
     # The API reads a list of texts only for the workflows it knows. This one is
     # shared with the MCP server.
     body["origin"] = "mcp_batch_translation"
+    if context_list and any(context_list):
+        body["context_list"] = list(context_list)
     return body
 
 
@@ -460,6 +486,7 @@ class Nativ(MediaSyncMixin):
         formality: Optional[str] = None,
         max_characters: Optional[int] = None,
         shared_context: bool = False,
+        context_list: Optional[Sequence[Optional[str]]] = None,
     ) -> List[Translation]:
         """Translate multiple texts to a single target language.
 
@@ -471,10 +498,14 @@ class Nativ(MediaSyncMixin):
                 (``"term,translation\\nbrand,marque"``).
             max_characters: Character limit for each translation, for example 30
                 for ad headlines. Check the length before you publish.
-            shared_context: Translate related texts together, up to 32 in one
-                request. Terms stay consistent, and it is faster and costs one
-                translation per request instead of one per text. Best for UI
-                strings. If a request fails, none of its texts are returned.
+            shared_context: Translate related texts together, up to 500 in one
+                request. Terms stay consistent, it is faster, and a request
+                with up to 5,000 words costs 1,000 credits at most. Best for
+                UI strings. If a request fails, none of its texts are returned.
+            context_list: What each text is or where it appears, in the same
+                order, for example the keys of a locale file. It helps with
+                short texts: "Open" can be a button or a state. Use ``None``
+                where there is nothing to say. Needs ``shared_context=True``.
         """
         options: Dict[str, Any] = dict(
             target_language_code=target_language_code,
@@ -485,13 +516,16 @@ class Nativ(MediaSyncMixin):
         )
         if shared_context:
             results: List[Translation] = []
-            for group in _shared_requests(texts):
-                body = _build_shared_body(group, target_language, **options)
+            for group, notes in _shared_parts(texts, context_list):
+                body = _build_shared_body(
+                    group, target_language, context_list=notes, **options
+                )
                 data = self._request(
                     "POST", "/text/culturalize", json=body, timeout=_SHARED_TIMEOUT
                 )
                 results.extend(_parse_shared(group, data))
             return results
+        _no_context_list(context_list)
         return [
             self.translate(
                 t, target_language, **options,
@@ -871,6 +905,7 @@ class AsyncNativ(MediaAsyncMixin):
         formality: Optional[str] = None,
         max_characters: Optional[int] = None,
         shared_context: bool = False,
+        context_list: Optional[Sequence[Optional[str]]] = None,
     ) -> List[Translation]:
         """Translate multiple texts. See :meth:`Nativ.translate_batch`."""
         options: Dict[str, Any] = dict(
@@ -882,13 +917,16 @@ class AsyncNativ(MediaAsyncMixin):
         )
         if shared_context:
             results: List[Translation] = []
-            for group in _shared_requests(texts):
-                body = _build_shared_body(group, target_language, **options)
+            for group, notes in _shared_parts(texts, context_list):
+                body = _build_shared_body(
+                    group, target_language, context_list=notes, **options
+                )
                 data = await self._request(
                     "POST", "/text/culturalize", json=body, timeout=_SHARED_TIMEOUT
                 )
                 results.extend(_parse_shared(group, data))
             return results
+        _no_context_list(context_list)
         return [
             await self.translate(
                 t, target_language, **options,
