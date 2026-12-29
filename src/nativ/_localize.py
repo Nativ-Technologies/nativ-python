@@ -12,7 +12,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple, Union
 
 from ._client import _shared_requests
 
@@ -364,7 +364,8 @@ def localize_file(
                 target_language_code=code,
                 source_language=language_name(source_code),
                 source_language_code=source_code,
-                context=_context(context, [key for key, _ in keys]),
+                context=_context(context),
+                context_list=[_dotted(key) for key, _ in keys],
                 formality=formality,
                 shared_context=True,
             )
@@ -383,11 +384,11 @@ def localize_file(
     return result
 
 
-def _context(context: Optional[str], keys: Sequence[Key]) -> str:
+def _context(context: Optional[str]) -> str:
     parts = [context.strip()] if context and context.strip() else []
     parts.append(
         "These are interface strings from an app's locale file. Keep placeholders such "
         "as {name}, %{name}, {{count}} and %s, HTML tags and ICU plural syntax exactly "
-        "as they are. Their keys, in the same order: " + ", ".join(_dotted(key) for key in keys)
+        "as they are."
     )
     return "\n".join(parts)

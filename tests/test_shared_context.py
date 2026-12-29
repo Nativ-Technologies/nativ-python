@@ -64,11 +64,54 @@ def test_a_limit_and_a_glossary_apply_to_every_text(httpx_mock, shared):
 
 def test_long_lists_are_split_and_keep_their_order(httpx_mock):
     httpx_mock.add_callback(answer, is_reusable=True)
-    texts = [f"Text {n}" for n in range(70)]
+    texts = [f"Text {n}" for n in range(1100)]
     with Nativ(api_key=API_KEY, base_url=BASE_URL) as client:
         results = client.translate_batch(texts, "French", shared_context=True)
     assert [r.translated_text for r in results] == [f"fr:{text}" for text in texts]
-    assert len(httpx_mock.get_requests()) == 3
+    sent = [json.loads(request.content) for request in httpx_mock.get_requests()]
+    assert [len(json.loads(body["text"])) for body in sent] == [500, 500, 100]
+    assert not any("context_list" in body for body in sent)
+
+
+def test_long_texts_stay_within_the_text_limit(httpx_mock):
+    httpx_mock.add_callback(answer, is_reusable=True)
+    with Nativ(api_key=API_KEY, base_url=BASE_URL) as client:
+        client.translate_batch(["x" * 20_000] * 5, "French", shared_context=True)
+    sent = [json.loads(request.content)["text"] for request in httpx_mock.get_requests()]
+    assert [len(json.loads(text)) for text in sent] == [2, 2, 1]
+    assert max(map(len, sent)) <= 50_000
+
+
+def _notes_sent(httpx_mock):
+    return [json.loads(request.content).get("context_list") for request in httpx_mock.get_requests()]
+
+
+def test_notes_stay_with_their_texts(httpx_mock):
+    httpx_mock.add_callback(answer, is_reusable=True)
+    texts = [f"Text {n}" for n in range(501)]
+    notes = [None if n == 7 else f"screen{n}.title" for n in range(501)]
+    with Nativ(api_key=API_KEY, base_url=BASE_URL) as client:
+        client.translate_batch(texts, "French", shared_context=True, context_list=notes)
+    assert _notes_sent(httpx_mock) == [notes[:500], notes[500:]]
+
+
+@pytest.mark.anyio
+async def test_the_async_client_sends_notes_too(httpx_mock):
+    httpx_mock.add_callback(answer)
+    async with AsyncNativ(api_key=API_KEY, base_url=BASE_URL) as client:
+        await client.translate_batch(["Open", "Save"], "French", shared_context=True, context_list=["door.state", None])
+        with pytest.raises(ValidationError, match="shared_context=True"):
+            await client.translate_batch(["Open"], "French", context_list=["door.state"])
+    assert _notes_sent(httpx_mock) == [["door.state", None]]
+
+
+def test_notes_that_do_not_fit_the_texts_are_refused_before_paying(httpx_mock):
+    with Nativ(api_key=API_KEY, base_url=BASE_URL) as client:
+        with pytest.raises(ValidationError, match="3 notes for 2 texts"):
+            client.translate_batch(["Open", "Save"], "French", shared_context=True, context_list=["a", "b", "c"])
+        with pytest.raises(ValidationError, match="shared_context=True"):
+            client.translate_batch(["Open"], "French", context_list=["door.state"])
+    assert httpx_mock.get_requests() == []
 
 
 async def _async_batch(texts):
