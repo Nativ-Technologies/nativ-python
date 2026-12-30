@@ -55,7 +55,7 @@ for r in results:
     print(r.translated_text)
 ```
 
-`shared_context=True` sends up to 500 texts in one request. Terms stay consistent, it is faster, and it costs less: 10 credits a word, at least 100 and at most 1,000 for a request with up to 5,000 words. Without it, each text is a request of its own. `glossary` and `max_characters` (for example 30 for ad headlines) apply to every text in the list.
+`shared_context=True` sends up to 500 texts in one request. Terms stay consistent, it is faster, and it costs less: together they cost as much as one text, 10 credits a word for the first 100 words, then 1 a word, and at least 100. Without it, each text is a request of its own. `glossary` and `max_characters` (for example 30 for ad headlines) apply to every text in the list.
 
 Short texts can mean several things. `context_list` says what each one is, in the same order, for example `context_list=["signup.button", "login.button", "menu.settings"]`.
 

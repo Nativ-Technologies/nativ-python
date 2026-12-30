@@ -499,9 +499,9 @@ class Nativ(MediaSyncMixin):
             max_characters: Character limit for each translation, for example 30
                 for ad headlines. Check the length before you publish.
             shared_context: Translate related texts together, up to 500 in one
-                request. Terms stay consistent, it is faster, and a request
-                with up to 5,000 words costs 1,000 credits at most. Best for
-                UI strings. If a request fails, none of its texts are returned.
+                request. Terms stay consistent, it is faster, and they cost as
+                much as one text. Best for UI strings. If a request fails,
+                none of its texts are returned.
             context_list: What each text is or where it appears, in the same
                 order, for example the keys of a locale file. It helps with
                 short texts: "Open" can be a button or a state. Use ``None``
